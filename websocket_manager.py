@@ -2,6 +2,8 @@ from fastapi import WebSocket
 from config.database import get_collection_for_uid, is_valid_uid
 from datetime import datetime
 import json
+from fuzzy.fuzzy_logic import calculate_potability
+import asyncio
 
 class WebSocketManager:
     def __init__(self):
@@ -13,7 +15,7 @@ class WebSocketManager:
             self.active_connections[uid] = []
         self.active_connections[uid].append(websocket)
 
-    def disconnect(self, websocket: WebSocket, uid: str):
+    async def disconnect(self, websocket: WebSocket, uid: str):
         if uid in self.active_connections:
             self.active_connections[uid].remove(websocket)
             if not self.active_connections[uid]:
@@ -27,41 +29,63 @@ class WebSocketManager:
 websocket_manager = WebSocketManager()
 
 async def websocket_endpoint(websocket: WebSocket, uid: str):
-        # Verifikasi apakah UID valid
     if not is_valid_uid(uid):
-        await websocket.close(code=4001)  # Close with a custom code to indicate invalid UID
+        await websocket.close(code=4001)
         print(f"Connection refused: Invalid UID {uid}")
         return
+
     await websocket_manager.connect(websocket, uid)
     collection = get_collection_for_uid(uid)
+
     try:
         while True:
-            data = await websocket.receive_text()
-            print(f"Data received: {data}")
-
             try:
-                data_dict = json.loads(data)
+                data = await websocket.receive_text()
+                print(f"Data received: {data}")
 
-                # Check if 'timestamp' is missing
-                if 'timestamp' not in data_dict:
-                    data_dict['timestamp'] = datetime.utcnow().isoformat()
+                try:
+                    data_dict = json.loads(data)
 
-                # Insert data into the user's collection in MongoDB
-                result = collection.insert_one(data_dict)
-                print(f"Data saved to MongoDB for UID {uid}: {data_dict}")
+                    if 'timestamp' not in data_dict:
+                        data_dict['timestamp'] = datetime.utcnow().isoformat()
 
-                # Send data back to the client associated with the specific UID
-                saved_document = collection.find_one({'_id': result.inserted_id})
-                if saved_document:
-                    serialized_data = json.dumps(saved_document, default=str)
-                    await websocket_manager.broadcast(serialized_data, uid)
-                    await websocket.send_text("Data received and saved to MongoDB")
+                    result = collection.insert_one(data_dict)
+                    print(f"Data saved to MongoDB for UID {uid}: {data_dict}")
 
-            except json.JSONDecodeError:
-                print("Invalid JSON data received")
+                    ph = data_dict.get('pH')
+                    tds = data_dict.get('TDS')
+                    turbidity = data_dict.get('turbidity')
 
-            await websocket.send_text("Data received and saved to MongoDB")
+                    if ph is not None and tds is not None and turbidity is not None:
+                        try:
+                            quality = calculate_potability(ph, tds, turbidity)
+                            data_dict['quality'] = quality
+
+                            serialized_data = json.dumps(data_dict, default=str)
+                            await websocket_manager.broadcast(serialized_data, uid)
+                            print(f"Data sent to client: {serialized_data}")
+
+                        except Exception as fuzzy_error:
+                            print(f"Fuzzy logic error: {fuzzy_error}")
+                            await websocket.send_text("Fuzzy logic processing error")
+                    else:
+                        await websocket.send_text("Incomplete data received")
+
+                except json.JSONDecodeError:
+                    print("Invalid JSON data received")
+                    await websocket.send_text("Invalid JSON data")
+
+                await websocket.send_text("Data received and processed")
+
+            except RuntimeError as e:
+                # Handle WebSocket disconnect error
+                print(f"WebSocket disconnected: {e}")
+                break
+
     except Exception as e:
-        print(f"WebSocket error: {e}")
+        print(f"Unexpected error: {e}")
+
     finally:
-        websocket_manager.disconnect(websocket, uid)
+        await websocket_manager.disconnect(websocket, uid)
+        print(f"WebSocket connection closed for UID {uid}")
+
