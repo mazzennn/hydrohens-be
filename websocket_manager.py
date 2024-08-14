@@ -55,6 +55,7 @@ async def websocket_endpoint(websocket: WebSocket, uid: str):
                 if saved_document:
                     serialized_data = json.dumps(saved_document, default=str)
                     await websocket_manager.broadcast(serialized_data, uid)
+                    await websocket.send_text("Data received and saved to MongoDB")
 
             except json.JSONDecodeError:
                 print("Invalid JSON data received")
