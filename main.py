@@ -1,7 +1,9 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket
 from routes.route import router
 from fastapi.middleware.cors import CORSMiddleware
 from websocket_manager import websocket_endpoint
+from pymongo import MongoClient
+from config.database import collection_switch, db
 
 
 app = FastAPI()

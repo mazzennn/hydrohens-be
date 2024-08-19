@@ -1,13 +1,14 @@
 from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSocketDisconnect, Request
-from config.database import users_collection, collection_sensor, get_collection_for_uid
+from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid
 from typing import List
 from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User
+from schemas.switch_schema import SwitchStatus
 from models.sensor_model import SensorData
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
 from datetime import timedelta, datetime
-from websocket_manager import websocket_endpoint
+from websocket_manager import websocket_endpoint, websocket_control
 
 router = APIRouter()
 
@@ -86,3 +87,19 @@ async def get_data(uid: str):
 @router.get("/validate")
 async def validate_token_route(token: str = Depends(oauth2_scheme)):
     return await validate_token(token)
+
+@router.websocket("/ws/control/{uid}")
+async def websocket_route(websocket: WebSocket, uid: str):
+    await websocket_control(websocket, uid)
+    
+@router.get("/api/switch-status/{uid}", response_model=SwitchStatus)
+async def get_switch_status(uid: str):
+    if not is_valid_uid(uid):
+        raise HTTPException(status_code=400, detail="Invalid UID")
+
+    document = collection_control.find_one({"uid": uid})
+
+    if document:
+        return SwitchStatus(switchState=document.get("switchState", {}))
+    else:
+        raise HTTPException(status_code=404, detail="Switch status not found")
