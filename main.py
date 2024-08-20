@@ -1,8 +1,8 @@
 from fastapi import FastAPI, WebSocket
 from routes.route import router
 from fastapi.middleware.cors import CORSMiddleware
-import socketio
-from socket_manager import sio
+# import socketio
+# from socket_manager import sio
 import asyncio
 from websocket_manager import websocket_endpoint
 
