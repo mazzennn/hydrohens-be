@@ -8,10 +8,10 @@ Masuk ke direktori backend dari proyek Anda:
 cd backend
 ```
 
-### Step 2: Start backend
+### Step 2: Mengaktifkan virtual environment
 
 ```bash
-pip install -r requirements.txt
+venv\Scripts\activate
 ```
 
 ### Step 3: install Dependecies
