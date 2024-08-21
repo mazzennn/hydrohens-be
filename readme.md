@@ -20,7 +20,7 @@ venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-### Step 4: Update API Endpoints
+### Step 4: Update API Endpoints in api.js
 
 ```bash
 const API_URL = 'http://<ip address>:8000';
