@@ -4,32 +4,27 @@ from datetime import datetime
 import json
 from fuzzy.fuzzy_logic import calculate_potability
 import asyncio
-from config.esp_utils import send_command_to_esp
+# from config.esp_utils import send_command_to_esp
 from models.control_model import ControlSwitchUpdate
+from typing import Dict, Optional
 
 class WebSocketManager:
     def __init__(self):
-        self.active_connections = {}  # Dictionary to store connections per UID
+        self.active_connections: Dict[str, WebSocket] = {} # Dictionary to store connections per UID
 
     async def connect(self, websocket: WebSocket, uid: str):
         await websocket.accept()
-        if uid not in self.active_connections:
-            self.active_connections[uid] = []
-        if websocket not in self.active_connections[uid]:
-            self.active_connections[uid].append(websocket)
+        if uid in self.active_connections:
+            await self.disconnect(self.active_connections[uid][0], uid)  # Disconnect previous connection
+        self.active_connections[uid] = [websocket]
         print(f"WebSocket connected for UID {uid}. Current active connections: {len(self.active_connections.get(uid, []))}")
 
     async def disconnect(self, websocket: WebSocket, uid: str):
-        if uid in self.active_connections:
-            if websocket in self.active_connections[uid]:
-                self.active_connections[uid].remove(websocket)
-                if not self.active_connections[uid]:
-                    del self.active_connections[uid]
-                print(f"WebSocket disconnected for UID {uid}. Remaining connections: {len(self.active_connections.get(uid, []))}")
-            else:
-                print(f"WebSocket not found in connection list for UID {uid}.")
-        else:
-            print(f"UID {uid} not found in active connections")
+        if uid in self.active_connections and websocket in self.active_connections[uid]:
+            self.active_connections[uid].remove(websocket)
+            if not self.active_connections[uid]:
+                del self.active_connections[uid]
+            print(f"WebSocket disconnected for UID {uid}. Remaining connections: {len(self.active_connections.get(uid, []))}")
 
     async def broadcast(self, message: str, uid: str):
         if uid in self.active_connections:
@@ -38,6 +33,28 @@ class WebSocketManager:
                     await connection.send_text(message)
                 except Exception as e:
                     print(f"Failed to send message to WebSocket: {e}")
+                    
+    def get_esp_websocket(self, uid: str) -> WebSocket:
+        esp_websocket = self.active_connections.get(uid)
+        if esp_websocket:
+            print(f"Found WebSocket connection for UID {uid}")
+        else:
+            print(f"No WebSocket connection found for UID {uid}")
+        return esp_websocket
+    
+    async def send_command_to_esp(self, data: str, uid: str):
+        esp_websockets = self.get_esp_websocket(uid)
+        print(f"Type of esp_websocket: {type(esp_websockets)}")  # Tambahkan ini untuk melihat tipe objek
+
+        if esp_websockets:
+            for esp_websocket in esp_websockets:  # Iterasi melalui setiap WebSocket dalam list
+                try:
+                    await esp_websocket.send_text(data)
+                    print(f"Sent command to ESP32 with UID {uid}: {data}")
+                except Exception as e:
+                    print(f"Failed to send command to ESP32 with UID {uid}: {str(e)}")
+        else:
+            print(f"No WebSocket connection found for ESP32 with UID {uid}")
 
 websocket_manager = WebSocketManager()
 
@@ -129,8 +146,10 @@ async def websocket_control(websocket: WebSocket, uid: str):
                     result = await update_user_switch(uid, update_dict)
                     print(f"Switches updated in MongoDB for UID {uid}: {update_dict}")
 
-                    await send_command_to_esp(data)
-                    await websocket.send_text("Control command received and processed")
+                    await websocket_manager.send_command_to_esp(data, uid)
+                    
+                    await websocket.send_text(json.dumps({"message": "Control command received and processed"}))
+
 
                 except json.JSONDecodeError:
                     print("Invalid JSON data received")
