@@ -1,7 +1,17 @@
-import httpx
+# async def send_command_to_esp(data: str, uid: str):
+#     # Impor WebSocketManager di dalam fungsi
+#     from websocket_manager import WebSocketManager
 
-async def send_command_to_esp(command: str):
-    async with httpx.AsyncClient() as client:
-        response = await client.post("http://192.168.1.6/api/control", json={"command": command})
-        if response.status_code != 200:
-            print(f"Failed to send command to ESP: {response.text}")
+#     # Menginisialisasi WebSocketManager
+#     websocket_manager = WebSocketManager()
+
+#     esp_websocket = websocket_manager.get_esp_websocket(uid)
+    
+#     if esp_websocket:
+#         try:
+#             await esp_websocket.send_text(data)
+#             print(f"Sent command to ESP32 with UID {uid}: {data}")
+#         except Exception as e:
+#             print(f"Failed to send command to ESP32 with UID {uid}: {str(e)}")
+#     else:
+#         print(f"No WebSocket connection found for ESP32 with UID {uid}")

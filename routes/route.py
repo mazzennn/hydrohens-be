@@ -97,9 +97,19 @@ async def get_switch_status(uid: str):
     if not is_valid_uid(uid):
         raise HTTPException(status_code=400, detail="Invalid UID")
 
+    # Mengambil data dari MongoDB
     document = collection_control.find_one({"uid": uid})
 
-    if document:
-        return SwitchStatus(switchState=document.get("switchState", {}))
-    else:
-        raise HTTPException(status_code=404, detail="Switch status not found")
+    # Mengembalikan status switch dengan nilai default jika tidak ditemukan
+    switch_state = {
+        "switch1": document.get("switch1", False),
+        "switch2": document.get("switch2", False),
+        "switch3": document.get("switch3", False),
+        "switch4": document.get("switch4", False),
+        "switch5": document.get("switch5", False),
+        "switch6": document.get("switch6", False),
+    }
+
+    print(f"Switch state to be returned: {switch_state}")
+
+    return SwitchStatus(**switch_state)
