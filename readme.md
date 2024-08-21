@@ -14,13 +14,20 @@ cd backend
 venv\Scripts\activate
 ```
 
-### Step 3: install Dependecies
+### Step 3: Install Dependecies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### Step 4: install Dependecies
+### Step 4: Update API Endpoints
+
+```bash
+const API_URL = 'http://<ip address>:8000';
+const WS_BASE_URL = 'ws://<ip address>:8000';
+```
+
+### Step 5: Run the server backend
 
 ```bash
 uvicorn main:app --host 0.0.0.0
