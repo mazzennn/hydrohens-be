@@ -113,3 +113,21 @@ async def get_switch_status(uid: str):
     print(f"Switch state to be returned: {switch_state}")
 
     return SwitchStatus(**switch_state)
+
+@router.get("/sensor-data")
+async def get_sensor_data(uid: str, days: int = 7):
+    collection = get_collection_for_uid(uid)
+    end_date = datetime.utcnow()
+    start_date = end_date - timedelta(days=days)
+
+    pipeline = [
+        {"$match": {"timestamp": {"$gte": start_date, "$lte": end_date}}},
+        {"$group": {
+            "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$timestamp"}},
+            "average_value": {"$avg": "$sensor_parameter"}  # Replace with actual field
+        }},
+        {"$sort": {"_id": 1}}
+    ]
+
+    data = list(collection.aggregate(pipeline))
+    return {"data": data}
