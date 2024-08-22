@@ -114,20 +114,32 @@ async def get_switch_status(uid: str):
 
     return SwitchStatus(**switch_state)
 
-@router.get("/sensor-data")
-async def get_sensor_data(uid: str, days: int = 7):
+@router.get("/sensor-data/{uid}")
+async def get_data(uid: str):
     collection = get_collection_for_uid(uid)
     end_date = datetime.utcnow()
-    start_date = end_date - timedelta(days=days)
-
+    start_date = end_date - timedelta(days=7)
+    
     pipeline = [
         {"$match": {"timestamp": {"$gte": start_date, "$lte": end_date}}},
         {"$group": {
-            "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$timestamp"}},
-            "average_value": {"$avg": "$sensor_parameter"}  # Replace with actual field
+            "_id": None,
+            "ph": {"$push": "$pH"},
+            "tds": {"$push": "$TDS"},
+            "turbidity": {"$push": "$turbidity"},
+            "timestamps": {"$push": "$timestamp"}
         }},
-        {"$sort": {"_id": 1}}
+        {"$project": {
+            "_id": 0,
+            "ph": 1,
+            "tds": 1,
+            "turbidity": 1,
+            "timestamps": 1
+        }}
     ]
 
-    data = list(collection.aggregate(pipeline))
-    return {"data": data}
+    result = list(collection.aggregate(pipeline))
+    if result:
+        return result[0]
+    else:
+        return {"ph": [], "tds": [], "turbidity": [], "timestamps": []}
