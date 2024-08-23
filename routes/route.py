@@ -1,14 +1,17 @@
-from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSocketDisconnect, Request
-from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid
+from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSocketDisconnect, Request, Query
+from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid, serialize_document
 from typing import List
 from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User
 from schemas.switch_schema import SwitchStatus
-from models.sensor_model import SensorData
+from schemas.sensor_data_schemas import SensorDataResponse
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
+from pymongo import DESCENDING
+from fastapi.encoders import jsonable_encoder
+import logging
 
 router = APIRouter()
 
@@ -113,33 +116,118 @@ async def get_switch_status(uid: str):
     print(f"Switch state to be returned: {switch_state}")
 
     return SwitchStatus(**switch_state)
-
-@router.get("/sensor-data/{uid}")
-async def get_data(uid: str):
-    collection = get_collection_for_uid(uid)
-    end_date = datetime.utcnow()
-    start_date = end_date - timedelta(days=7)
     
-    pipeline = [
-        {"$match": {"timestamp": {"$gte": start_date, "$lte": end_date}}},
-        {"$group": {
-            "_id": None,
-            "ph": {"$push": "$pH"},
-            "tds": {"$push": "$TDS"},
-            "turbidity": {"$push": "$turbidity"},
-            "timestamps": {"$push": "$timestamp"}
-        }},
-        {"$project": {
-            "_id": 0,
-            "ph": 1,
-            "tds": 1,
-            "turbidity": 1,
-            "timestamps": 1
-        }}
-    ]
 
-    result = list(collection.aggregate(pipeline))
-    if result:
-        return result[0]
-    else:
-        return {"ph": [], "tds": [], "turbidity": [], "timestamps": []}
+@router.get("/latest-data-limit/{uid}")
+async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)):
+    collection = get_collection_for_uid(uid)
+    
+    try:
+        # Query to get the last 'limit' documents based on their natural order
+        data = list(collection.find().sort("_id", -1).limit(limit))
+        
+        if data:
+            serialized_data = [serialize_document(doc) for doc in data]
+            return serialized_data
+        else:
+            return {"error": "No data found for the provided UID"}
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+    
+@router.get("/report-data/{uid}")
+async def get_report(uid: str):
+    collection = get_collection_for_uid(uid)
+    
+    try:
+        # Fetch the last 200 documents
+        data = list(collection.find().sort("_id", DESCENDING).limit(1000))
+        
+        print(f"Number of documents retrieved: {len(data)}")
+        
+        if not data:
+            return {"error": "No data found for the provided UID"}
+        
+        # Extract each parameter
+        TDS_values = [doc['TDS'] for doc in data if isinstance(doc.get('TDS'), (int, float))]
+        pH_values = [doc['pH'] for doc in data if isinstance(doc.get('pH'), (int, float))]
+        turbidity_values = [doc['turbidity'] for doc in data if isinstance(doc.get('turbidity'), (int, float))]
+        temperature_values = [doc['temperature'] for doc in data if isinstance(doc.get('temperature'), (int, float))]
+
+
+        # Calculate statistics for each parameter
+        report = {
+            "TDS": {
+                "average": sum(TDS_values) / len(TDS_values),
+                "highest": max(TDS_values),
+                "lowest": min(TDS_values)
+            },
+            "pH": {
+                "average": sum(pH_values) / len(pH_values),
+                "highest": max(pH_values),
+                "lowest": min(pH_values)
+            },
+            "turbidity": {
+                "average": sum(turbidity_values) / len(turbidity_values),
+                "highest": max(turbidity_values),
+                "lowest": min(turbidity_values)
+            },
+            "temperature": {
+                "average": sum(temperature_values) / len(temperature_values),
+                "highest": max(temperature_values),
+                "lowest": min(temperature_values)
+            }
+        }
+        
+        return report
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+
+@router.get("/report-data-limit/{uid}")
+async def get_report_data(uid: str, filter: str):
+    collection = get_collection_for_uid(uid)
+    # Define a dictionary mapping filters to limits
+    filter_limits = {
+        'day': 200,
+        'week': 1000,
+    }
+    
+    # Get the limit based on the filter, default to 200 if filter is not recognized
+    limit = filter_limits.get(filter, filter_limits['day'])
+
+    try:
+        # Query to get the last 'limit' documents based on their natural order
+        data = list(collection.find().sort("_id", -1).limit(limit))  # Sort by _id in descending order, limit to the number based on filter
+        print(f"Number of documents retrieved: {len(data)}")
+
+        if data:
+            # Process data to calculate average, highest, lowest for each sensor
+            results = {}
+            for entry in data:
+                for key in ['TDS', 'pH', 'turbidity', 'temperature']:
+                    if key not in results:
+                        results[key] = {
+                            'average': 0,
+                            'highest': float('-inf'),
+                            'lowest': float('inf'),
+                            'count': 0
+                        }
+                    value = entry.get(key)
+                    if value is not None:
+                        results[key]['average'] += value
+                        results[key]['highest'] = max(results[key]['highest'], value)
+                        results[key]['lowest'] = min(results[key]['lowest'], value)
+                        results[key]['count'] += 1
+
+            # Calculate final averages
+            for key in results:
+                if results[key]['count'] > 0:
+                    results[key]['average'] /= results[key]['count']
+
+            return results
+        else:
+            return {"error": "No data found for the provided UID"}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")

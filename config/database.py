@@ -1,5 +1,7 @@
 from pymongo import MongoClient
 from bson import ObjectId
+from typing import Dict, Any
+from datetime import datetime, timedelta
 
 MONGODB_URL = "mongodb+srv://zaenulmuntaha00:LIIu1tHCI47UY1g7@hydrohens.jth54.mongodb.net/"
 
@@ -58,3 +60,11 @@ async def get_initial_switch_state(uid: str):
         return switch_data["switchState"]
     else:
         return {}  # Return an empty dictionary if no data is found
+
+def serialize_document(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """ Convert MongoDB document to serializable format """
+    if '_id' in doc:
+        doc['_id'] = str(doc['_id'])  # Convert ObjectId to string
+    if 'timestamp' in doc and isinstance(doc['timestamp'], datetime):
+        doc['timestamp'] = doc['timestamp'].isoformat()  # Convert datetime to ISO format
+    return doc
