@@ -131,55 +131,6 @@ async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)
     
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-    
-@router.get("/report-data/{uid}")
-async def get_report(uid: str):
-    collection = get_collection_for_uid(uid)
-    
-    try:
-        # Fetch the last 200 documents
-        data = list(collection.find().sort("_id", DESCENDING).limit(1000))
-        
-        print(f"Number of documents retrieved: {len(data)}")
-        
-        if not data:
-            return {"error": "No data found for the provided UID"}
-        
-        # Extract each parameter
-        TDS_values = [doc['TDS'] for doc in data if isinstance(doc.get('TDS'), (int, float))]
-        pH_values = [doc['pH'] for doc in data if isinstance(doc.get('pH'), (int, float))]
-        turbidity_values = [doc['turbidity'] for doc in data if isinstance(doc.get('turbidity'), (int, float))]
-        temperature_values = [doc['temperature'] for doc in data if isinstance(doc.get('temperature'), (int, float))]
-
-
-        # Calculate statistics for each parameter
-        report = {
-            "TDS": {
-                "average": sum(TDS_values) / len(TDS_values),
-                "highest": max(TDS_values),
-                "lowest": min(TDS_values)
-            },
-            "pH": {
-                "average": sum(pH_values) / len(pH_values),
-                "highest": max(pH_values),
-                "lowest": min(pH_values)
-            },
-            "turbidity": {
-                "average": sum(turbidity_values) / len(turbidity_values),
-                "highest": max(turbidity_values),
-                "lowest": min(turbidity_values)
-            },
-            "temperature": {
-                "average": sum(temperature_values) / len(temperature_values),
-                "highest": max(temperature_values),
-                "lowest": min(temperature_values)
-            }
-        }
-        
-        return report
-    
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
 
 @router.get("/report-data-limit/{uid}")
 async def get_report_data(uid: str, filter: str):
@@ -280,6 +231,40 @@ async def get_report_data_date(uid: str, filter: str):
                     results[key]['average'] /= results[key]['count']
 
             return results
+        else:
+            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+    
+    
+@router.get("/get-data-date/{uid}")
+async def get_data_by_date(uid: str, filter: str):
+    collection = get_collection_for_uid(uid)
+    
+    filter_range = {
+        'day': timedelta(days=1),
+        'week': timedelta(days=7),
+        'month': timedelta(days=30),
+    }
+    
+    # Define the date range based on the filter
+    end_time = datetime.utcnow().isoformat()
+    range_duration = filter_range.get(filter, filter_range['day'])
+    start_time = (datetime.utcnow() - range_duration).isoformat()
+    
+    print(f"Fetching data from {start_time} to {end_time}")
+
+    try:
+        data = list(collection.find({
+            "timestamp": {"$gte": start_time, "$lte": end_time}
+        }).sort("timestamp", -1))  # Sort by timestamp in descending order
+
+        print(f"Number of documents retrieved: {len(data)}")
+
+        if data:
+            serialized_data = [serialize_document(doc) for doc in data]
+            return serialized_data
         else:
             return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
 
