@@ -4,14 +4,11 @@ from typing import List
 from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User
 from schemas.switch_schema import SwitchStatus
-from schemas.sensor_data_schemas import SensorDataResponse
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
 from pymongo import DESCENDING
-from fastapi.encoders import jsonable_encoder
-import logging
 
 router = APIRouter()
 
@@ -228,6 +225,63 @@ async def get_report_data(uid: str, filter: str):
             return results
         else:
             return {"error": "No data found for the provided UID"}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+
+
+@router.get("/report-data-date/{uid}")
+async def get_report_data_date(uid: str, filter: str):
+    collection = get_collection_for_uid(uid)
+    
+    filter_range = {
+        'day': timedelta(days=1),
+        'week': timedelta(days=7),
+        'month': timedelta(days=30),
+    }
+        
+    # Define the date range for the last 30 days
+    end_time = datetime.utcnow().isoformat()
+    range_duration = filter_range.get(filter, filter_range['day'])
+    start_time = (datetime.utcnow() - range_duration).isoformat()
+    
+    print(f"Fetching data from {start_time} to {end_time}")
+
+    try:
+        # Query to get documents within the last 30 days
+        data = list(collection.find({
+            "timestamp": {"$gte": start_time, "$lte": end_time}
+        }).sort("timestamp", -1))  # Sort by timestamp in descending order
+
+        print(f"Number of documents retrieved: {len(data)}")
+
+        if data:
+            # Process data to calculate average, highest, lowest for each sensor
+            results = {}
+            for entry in data:
+                for key in ['TDS', 'pH', 'turbidity', 'temperature']:
+                    if key not in results:
+                        results[key] = {
+                            'average': 0,
+                            'highest': float('-inf'),
+                            'lowest': float('inf'),
+                            'count': 0
+                        }
+                    value = entry.get(key)
+                    if value is not None:
+                        results[key]['average'] += value
+                        results[key]['highest'] = max(results[key]['highest'], value)
+                        results[key]['lowest'] = min(results[key]['lowest'], value)
+                        results[key]['count'] += 1
+
+            # Calculate final averages
+            for key in results:
+                if results[key]['count'] > 0:
+                    results[key]['average'] /= results[key]['count']
+
+            return results
+        else:
+            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
