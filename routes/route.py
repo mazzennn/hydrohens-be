@@ -6,6 +6,7 @@ from models.user_model import User
 from schemas.switch_schema import SwitchStatus
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
+from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
 from pymongo import DESCENDING
@@ -132,54 +133,6 @@ async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
 
-@router.get("/report-data-limit/{uid}")
-async def get_report_data(uid: str, filter: str):
-    collection = get_collection_for_uid(uid)
-    # Define a dictionary mapping filters to limits
-    filter_limits = {
-        'day': 200,
-        'week': 1000,
-    }
-    
-    # Get the limit based on the filter, default to 200 if filter is not recognized
-    limit = filter_limits.get(filter, filter_limits['day'])
-
-    try:
-        # Query to get the last 'limit' documents based on their natural order
-        data = list(collection.find().sort("_id", -1).limit(limit))  # Sort by _id in descending order, limit to the number based on filter
-        print(f"Number of documents retrieved: {len(data)}")
-
-        if data:
-            # Process data to calculate average, highest, lowest for each sensor
-            results = {}
-            for entry in data:
-                for key in ['TDS', 'pH', 'turbidity', 'temperature']:
-                    if key not in results:
-                        results[key] = {
-                            'average': 0,
-                            'highest': float('-inf'),
-                            'lowest': float('inf'),
-                            'count': 0
-                        }
-                    value = entry.get(key)
-                    if value is not None:
-                        results[key]['average'] += value
-                        results[key]['highest'] = max(results[key]['highest'], value)
-                        results[key]['lowest'] = min(results[key]['lowest'], value)
-                        results[key]['count'] += 1
-
-            # Calculate final averages
-            for key in results:
-                if results[key]['count'] > 0:
-                    results[key]['average'] /= results[key]['count']
-
-            return results
-        else:
-            return {"error": "No data found for the provided UID"}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-
 
 @router.get("/report-data-date/{uid}")
 async def get_report_data_date(uid: str, filter: str):
@@ -265,6 +218,49 @@ async def get_data_by_date(uid: str, filter: str):
         if data:
             serialized_data = [serialize_document(doc) for doc in data]
             return serialized_data
+        else:
+            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+    
+@router.get("/report-data-filter/{uid}")
+async def get_repory_data_by_filter(uid: str, filter: str):
+    collection = get_collection_for_uid(uid)
+    
+    filter_range = {
+        'day': timedelta(days=1),
+        'week': timedelta(days=7),
+        'month': timedelta(days=30),
+    }
+    
+    end_time = datetime.utcnow().isoformat()
+    range_duration = filter_range.get(filter, filter_range['day'])
+    start_time = (datetime.utcnow() - range_duration).isoformat()
+    
+    print(f"Fetching data from {start_time} to {end_time}")
+
+    try:
+        data = list(collection.find({
+            "timestamp": {"$gte": start_time, "$lte": end_time}
+        }).sort("timestamp", -1))
+
+        print(f"Number of documents retrieved: {len(data)}")
+
+        if data:
+            if filter == 'day':
+                # Calculate hourly averages
+                result = calculate_hourly_averages(data)
+            elif filter == 'week':
+                # Calculate daily averages
+                result = calculate_daily_averages(data)
+            elif filter == 'month':
+                # Calculate weekly averages
+                result = calculate_weekly_averages(data)
+            else:
+                return {"error": "Invalid filter value"}
+
+            return result
         else:
             return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
 
