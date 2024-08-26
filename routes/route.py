@@ -229,51 +229,8 @@ async def get_all_data_by_date(uid: str, filter: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
     
-@router.get("/report-data-filter/{uid}")
-async def get_repory_data_by_filter(uid: str, filter: str):
-    collection = get_collection_for_uid(uid)
-    
-    filter_range = {
-        'day': timedelta(days=1),
-        'week': timedelta(days=7),
-        'month': timedelta(days=30),
-    }
-    
-    end_time = datetime.utcnow().isoformat()
-    range_duration = filter_range.get(filter, filter_range['day'])
-    start_time = (datetime.utcnow() - range_duration).isoformat()
-    
-    print(f"Fetching data from {start_time} to {end_time}")
-
-    try:
-        data = list(collection.find({
-            "timestamp": {"$gte": start_time, "$lte": end_time}
-        }).sort("timestamp", -1))
-
-        print(f"Number of documents retrieved: {len(data)}")
-
-        if data:
-            if filter == 'day':
-                # Calculate hourly averages
-                result = calculate_hourly_averages(data)
-            elif filter == 'week':
-                # Calculate daily averages
-                result = calculate_daily_averages(data)
-            elif filter == 'month':
-                # Calculate weekly averages
-                result = calculate_weekly_averages(data)
-            else:
-                return {"error": "Invalid filter value"}
-
-            return result
-        else:
-            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-    
 @router.get("/report-data-graph/{uid}")
-async def get_repory_data_for_graph(uid: str, filter: str):
+async def get_report_data_for_graph(uid: str, filter: str):
     collection = get_collection_for_uid(uid)
     
     filter_range = {
