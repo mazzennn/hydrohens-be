@@ -5,11 +5,7 @@ from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User
 from schemas.switch_schema import SwitchStatus
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-<<<<<<< HEAD
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token
-=======
-from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
->>>>>>> e04be0ec8fc4b58b7d4fc65fdd88d5ecf6670a83
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
@@ -275,7 +271,6 @@ async def get_repory_data_by_filter(uid: str, filter: str):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-<<<<<<< HEAD
     
 @router.get("/report-data-graph/{uid}")
 async def get_repory_data_for_graph(uid: str, filter: str):
@@ -319,5 +314,3 @@ async def get_repory_data_for_graph(uid: str, filter: str):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-=======
->>>>>>> e04be0ec8fc4b58b7d4fc65fdd88d5ecf6670a83
