@@ -202,16 +202,16 @@ async def get_data_by_date(uid: str, filter: str):
     }
     
     # Define the date range based on the filter
-    end_time = datetime.utcnow().isoformat()
     range_duration = filter_range.get(filter, filter_range['day'])
     start_time = (datetime.utcnow() - range_duration).isoformat()
+    end_time = datetime.utcnow().isoformat()
     
-    print(f"Fetching data from {start_time} to {end_time}")
-
+    print(f"Fetching data for UID: {uid} from {start_time} to {end_time} with filter: {filter}")
+    
     try:
         data = list(collection.find({
             "timestamp": {"$gte": start_time, "$lte": end_time}
-        }).sort("timestamp", -1))  # Sort by timestamp in descending order
+        }).sort("timestamp", -1))
 
         print(f"Number of documents retrieved: {len(data)}")
 
@@ -219,7 +219,7 @@ async def get_data_by_date(uid: str, filter: str):
             serialized_data = [serialize_document(doc) for doc in data]
             return serialized_data
         else:
-            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
+            return {"error": f"No data found for the provided UID within the last {range_duration}"}
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
