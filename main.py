@@ -1,9 +1,8 @@
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import FastAPI
 from routes.route import router
 from fastapi.middleware.cors import CORSMiddleware
 from websocket_manager import websocket_endpoint
-from pymongo import MongoClient
-from config.database import collection_switch, db
+from config.database import scheduler
 
 
 app = FastAPI()
@@ -19,6 +18,7 @@ app.add_middleware(
 app.include_router(router)
 
 
-# if __name__ == "__main__":
-#     import uvicorn
-#     uvicorn.run(app_sio, host="0.0.0.0", port=8000)
+@app.on_event("shutdown")
+def shutdown_event():
+    # Hentikan scheduler saat aplikasi dimatikan
+    scheduler.shutdown()

@@ -11,7 +11,7 @@ import secrets
 SECRET_KEY = secrets.token_urlsafe(32)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
-ACCESS_TOKEN_EXPIRE_DAYS = 30
+ACCESS_TOKEN_EXPIRE_DAYS = 1
 
 app = FastAPI()
 
@@ -53,57 +53,29 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
     except JWTError:
         raise credentials_exception
     
-def create_access_token(data: dict, expires_delta: timedelta = None) -> str:
+def create_access_token(data: dict, expires_delta: timedelta = None):
     to_encode = data.copy()
-    
-    # Atur waktu kedaluwarsa token
-    expire = datetime.utcnow() + (expires_delta or timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
-
-    
-    last_activity = datetime.utcnow().isoformat()  # Waktu terakhir aktivitas
-    to_encode.update({"exp": expire, "last_activity": last_activity})
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
+    else:
+        expire = datetime.utcnow() + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
-async def verify_last_activity(request: Request):
-    token = request.headers.get("Authorization")
-    if not token:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
-
+def refresh_access_token(token: str):
     try:
-        token = token.split(" ")[1]
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        
-        last_activity = datetime.fromisoformat(payload.get("last_activity"))
-        expire = datetime.fromisoformat(payload.get("exp"))
-        
-        now = datetime.utcnow()
-
-        # Cek apakah pengguna tidak aktif lebih lama dari yang diizinkan (misalnya 30 menit)
-        if (now - last_activity).total_seconds() > 30 * 60:  # 30 menit tidak aktif
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired due to inactivity")
-        
-        # Cek jika token sudah kadaluwarsa
-        if now > expire:
+        # Decode the token without verifying the expiration to get the payload
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"verify_exp": False})
+        # Check if token is still valid (not expired)
+        exp = payload.get("exp")
+        if exp and datetime.utcfromtimestamp(exp) > datetime.utcnow():
+            # If valid, refresh the token expiration
+            return create_access_token({"sub": payload.get("sub")}, expires_delta=timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS))
+        else:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
-
-        # Perbarui last_activity
-        payload["last_activity"] = now.isoformat()
-        request.state.token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-
-    except JWTError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-
-@app.middleware("http")
-async def add_last_activity_middleware(request: Request, call_next):
-    await verify_last_activity(request)
-    response = await call_next(request)
-    
-    # Tambahkan token yang diperbarui ke header response
-    if hasattr(request.state, "token"):
-        response.headers["Authorization"] = f"Bearer {request.state.token}"
-    
-    return response
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Could not validate credentials")
 
 async def validate_token(token: str) -> dict:
     try:

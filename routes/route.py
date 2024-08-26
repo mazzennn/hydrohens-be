@@ -5,7 +5,8 @@ from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User
 from schemas.switch_schema import SwitchStatus
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_last_activity, validate_token
+from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token
+from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
 from pymongo import DESCENDING
@@ -13,7 +14,7 @@ from pymongo import DESCENDING
 router = APIRouter()
 
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
-ACCESS_TOKEN_EXPIRE_DAYS = 30
+ACCESS_TOKEN_EXPIRE_DAYS = 1
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
   
@@ -40,7 +41,7 @@ async def register_user(user: UserCreate):
     result = users_collection.insert_one(user_data)
     return UserResponse(name=user.name, email=user.email, id=str(result.inserted_id))
 
-@router.post("/token", response_model=dict)
+@router.post("/user/login", response_model=dict)
 async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends()):
     user = authenticate_user(form_data.username, form_data.password)
     if user is None:
@@ -49,10 +50,11 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_DAYS)
+    # Buat token baru dengan masa kedaluwarsa 1 hari
+    access_token_expires = timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
     access_token = create_access_token(
         data={"sub": user.email}, expires_delta=access_token_expires
-    )
+        )
     return {"access_token": access_token, "token_type": "bearer"}
 
 @router.get("/protected-endpoint", response_model=UserResponse)
@@ -65,10 +67,6 @@ async def get_protected_data(current_user: User = Depends(get_current_user)):
     }
     print(response_data) 
     return response_data
-
-@router.get("/status")
-async def get_status():
-    return {"message": "Sensor status endpoint"}
   
 @router.get("/test")
 async def test_connection():
@@ -87,6 +85,14 @@ async def get_data(uid: str):
 @router.get("/validate")
 async def validate_token_route(token: str = Depends(oauth2_scheme)):
     return await validate_token(token)
+
+@router.get("/refresh-token")
+async def refresh_token(token: str = Depends(oauth2_scheme)):
+    # Validate the token first
+    await validate_token(token)
+    # Refresh the token if valid
+    new_token = refresh_access_token(token)
+    return {"new_token": new_token}
 
 @router.websocket("/ws/control/{uid}")
 async def websocket_route(websocket: WebSocket, uid: str):
@@ -132,57 +138,9 @@ async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
 
-@router.get("/report-data-limit/{uid}")
-async def get_report_data(uid: str, filter: str):
-    collection = get_collection_for_uid(uid)
-    # Define a dictionary mapping filters to limits
-    filter_limits = {
-        'day': 200,
-        'week': 1000,
-    }
-    
-    # Get the limit based on the filter, default to 200 if filter is not recognized
-    limit = filter_limits.get(filter, filter_limits['day'])
-
-    try:
-        # Query to get the last 'limit' documents based on their natural order
-        data = list(collection.find().sort("_id", -1).limit(limit))  # Sort by _id in descending order, limit to the number based on filter
-        print(f"Number of documents retrieved: {len(data)}")
-
-        if data:
-            # Process data to calculate average, highest, lowest for each sensor
-            results = {}
-            for entry in data:
-                for key in ['TDS', 'pH', 'turbidity', 'temperature']:
-                    if key not in results:
-                        results[key] = {
-                            'average': 0,
-                            'highest': float('-inf'),
-                            'lowest': float('inf'),
-                            'count': 0
-                        }
-                    value = entry.get(key)
-                    if value is not None:
-                        results[key]['average'] += value
-                        results[key]['highest'] = max(results[key]['highest'], value)
-                        results[key]['lowest'] = min(results[key]['lowest'], value)
-                        results[key]['count'] += 1
-
-            # Calculate final averages
-            for key in results:
-                if results[key]['count'] > 0:
-                    results[key]['average'] /= results[key]['count']
-
-            return results
-        else:
-            return {"error": "No data found for the provided UID"}
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
-
 
 @router.get("/report-data-date/{uid}")
-async def get_report_data_date(uid: str, filter: str):
+async def get_report_data_by_date(uid: str, filter: str):
     collection = get_collection_for_uid(uid)
     
     filter_range = {
@@ -239,7 +197,7 @@ async def get_report_data_date(uid: str, filter: str):
     
     
 @router.get("/get-data-date/{uid}")
-async def get_data_by_date(uid: str, filter: str):
+async def get_all_data_by_date(uid: str, filter: str):
     collection = get_collection_for_uid(uid)
     
     filter_range = {
@@ -265,6 +223,49 @@ async def get_data_by_date(uid: str, filter: str):
         if data:
             serialized_data = [serialize_document(doc) for doc in data]
             return serialized_data
+        else:
+            return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+    
+@router.get("/report-data-graph/{uid}")
+async def get_repory_data_for_graph(uid: str, filter: str):
+    collection = get_collection_for_uid(uid)
+    
+    filter_range = {
+        'day': timedelta(days=1),
+        'week': timedelta(days=7),
+        'month': timedelta(days=30),
+    }
+    
+    end_time = datetime.utcnow().isoformat()
+    range_duration = filter_range.get(filter, filter_range['day'])
+    start_time = (datetime.utcnow() - range_duration).isoformat()
+    
+    print(f"Fetching data from {start_time} to {end_time}")
+
+    try:
+        data = list(collection.find({
+            "timestamp": {"$gte": start_time, "$lte": end_time}
+        }).sort("timestamp", -1))
+
+        print(f"Number of documents retrieved: {len(data)}")
+
+        if data:
+            if filter == 'day':
+                # Calculate hourly averages
+                result = calculate_hourly_averages(data)
+            elif filter == 'week':
+                # Calculate daily averages for week
+                result = calculate_daily_averages(data)
+            elif filter == 'month':
+                # Calculate daily averages for month
+                result = calculate_daily_averages(data)
+            else:
+                return {"error": "Invalid filter value"}
+
+            return result
         else:
             return {"error": f"No data found for the provided UID within the last {filter_range.get(filter, '1 day')}"}
 
