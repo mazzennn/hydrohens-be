@@ -2,6 +2,7 @@ from pymongo import MongoClient
 from bson import ObjectId
 from typing import Dict, Any
 from datetime import datetime, timedelta
+from apscheduler.schedulers.background import BackgroundScheduler
 
 MONGODB_URL = "mongodb+srv://zaenulmuntaha00:LIIu1tHCI47UY1g7@hydrohens.jth54.mongodb.net/"
 
@@ -68,3 +69,33 @@ def serialize_document(doc: Dict[str, Any]) -> Dict[str, Any]:
     if 'timestamp' in doc and isinstance(doc['timestamp'], datetime):
         doc['timestamp'] = doc['timestamp'].isoformat()  # Convert datetime to ISO format
     return doc
+
+
+def is_valid_by_name_uid(collection_name: str) -> bool:
+    return collection_name.isalnum() and len(collection_name) == 24
+
+# Fungsi untuk menghapus data yang lebih lama dari 30 hari berdasarkan timestamp string
+def delete_old_data():
+    # Menghitung batas tanggal (30 hari sebelumnya)
+    cutoff_date = datetime.utcnow() - timedelta(days=30)
+
+    # Dapatkan semua koleksi yang relevan (misalnya yang namanya berdasarkan `uid`)
+    collection_names = db.list_collection_names()  # Dapatkan semua nama koleksi
+
+    for collection_name in collection_names:
+        # Hanya proses koleksi yang sesuai dengan pola UID
+        if is_valid_by_name_uid(collection_name):
+            collection = db[collection_name]
+            
+            # Hapus data dari koleksi yang lebih lama dari cutoff_date
+            result = collection.delete_many({
+                "timestamp": {
+                    "$lt": cutoff_date.isoformat()  # Menggunakan cutoff_date dalam format ISO 8601
+                }
+            })
+            print(f"Deleted {result.deleted_count} documents from collection {collection_name}")
+
+# Buat scheduler background
+scheduler = BackgroundScheduler()  # Set ke WIB
+scheduler.add_job(delete_old_data, 'cron', hour=5, minute=0)  # Setiap hari pukul 05:00
+scheduler.start()
