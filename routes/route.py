@@ -95,10 +95,10 @@ async def refresh_token(token: str = Depends(oauth2_scheme)):
     return {"new_token": new_token}
 
 @router.websocket("/ws/control/{uid}")
-async def websocket_route(websocket: WebSocket, uid: str):
-    await websocket_control(websocket, uid)
+async def websocket_route(websocket: WebSocket, uid: str, source: str):
+    await websocket_control(websocket, uid, source)
     
-@router.get("/api/switch-status/{uid}", response_model=SwitchStatus)
+@router.get("/switch-status/{uid}", response_model=SwitchStatus)
 async def get_switch_status(uid: str):
     if not is_valid_uid(uid):
         raise HTTPException(status_code=400, detail="Invalid UID")

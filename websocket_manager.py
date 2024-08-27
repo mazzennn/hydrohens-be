@@ -10,21 +10,24 @@ from typing import Dict, Optional
 
 class WebSocketManager:
     def __init__(self):
-        self.active_connections: Dict[str, WebSocket] = {} # Dictionary to store connections per UID
+        self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
 
-    async def connect(self, websocket: WebSocket, uid: str):
-        await websocket.accept()
-        if uid in self.active_connections:
-            await self.disconnect(self.active_connections[uid][0], uid)  # Disconnect previous connection
-        self.active_connections[uid] = [websocket]
-        print(f"WebSocket connected for UID {uid}. Current active connections: {len(self.active_connections.get(uid, []))}")
+    async def connect(self, websocket: WebSocket, uid: str, source: str):
+        if uid not in self.active_connections:
+            self.active_connections[uid] = {}
+        self.active_connections[uid][source] = websocket
+
+    def get_websocket(self, uid: str, source: str) -> Optional[WebSocket]:
+        return self.active_connections.get(uid, {}).get(source)
 
     async def disconnect(self, websocket: WebSocket, uid: str):
-        if uid in self.active_connections and websocket in self.active_connections[uid]:
-            self.active_connections[uid].remove(websocket)
+        if uid in self.active_connections:
+            for source, ws in self.active_connections[uid].items():
+                if ws == websocket:
+                    del self.active_connections[uid][source]
+                    break
             if not self.active_connections[uid]:
                 del self.active_connections[uid]
-            print(f"WebSocket disconnected for UID {uid}. Remaining connections: {len(self.active_connections.get(uid, []))}")
 
     async def broadcast(self, message: str, uid: str):
         if uid in self.active_connections:
@@ -43,18 +46,17 @@ class WebSocketManager:
         return esp_websocket
     
     async def send_command_to_esp(self, data: str, uid: str):
-        esp_websockets = self.get_esp_websocket(uid)
-        print(f"Type of esp_websocket: {type(esp_websockets)}")  # Tambahkan ini untuk melihat tipe objek
-
-        if esp_websockets:
-            for esp_websocket in esp_websockets:  # Iterasi melalui setiap WebSocket dalam list
-                try:
-                    await esp_websocket.send_text(data)
-                    print(f"Sent command to ESP32 with UID {uid}: {data}")
-                except Exception as e:
-                    print(f"Failed to send command to ESP32 with UID {uid}: {str(e)}")
+        esp_websocket = self.get_websocket(uid, 'esp32')  # Mengambil WebSocket untuk source 'esp32'
+        
+        if esp_websocket:
+            try:
+                await esp_websocket.send_text(data)
+                print(f"Sent command to ESP32 with UID {uid}: {data}")
+            except Exception as e:
+                print(f"Failed to send command to ESP32 with UID {uid}: {str(e)}")
         else:
             print(f"No WebSocket connection found for ESP32 with UID {uid}")
+
 
 websocket_manager = WebSocketManager()
 
@@ -64,7 +66,8 @@ async def websocket_endpoint(websocket: WebSocket, uid: str):
         print(f"Connection refused: Invalid UID {uid}")
         return
 
-    await websocket_manager.connect(websocket, uid)
+    await websocket.accept() 
+    await websocket_manager.connect(websocket, uid, 'monitoring')
     collection = get_collection_for_uid(uid)
 
     try:
@@ -120,19 +123,20 @@ async def websocket_endpoint(websocket: WebSocket, uid: str):
         print(f"WebSocket connection closed for UID {uid}")
         
         
-async def websocket_control(websocket: WebSocket, uid: str):
+async def websocket_control(websocket: WebSocket, uid: str, source: str):
     if not is_valid_uid(uid):
         await websocket.close(code=4001)
         print(f"Connection refused: Invalid UID {uid}")
         return
 
-    await websocket_manager.connect(websocket, uid)
+    await websocket.accept() 
+    await websocket_manager.connect(websocket, uid, source)
 
     try:
         while True:
             try:
                 data = await websocket.receive_text()
-                print(f"Control command received: {data}")
+                print(f"Control command received from {source}: {data}")
 
                 try:
                     switch_updates = ControlSwitchUpdate.parse_raw(data)
@@ -142,14 +146,21 @@ async def websocket_control(websocket: WebSocket, uid: str):
                         await websocket.send_text("No valid control keys provided")
                         continue
 
-                    # Update switches in MongoDB and send command to ESP32
+                    # Update switches in MongoDB
                     result = await update_user_switch(uid, update_dict)
                     print(f"Switches updated in MongoDB for UID {uid}: {update_dict}")
 
-                    await websocket_manager.send_command_to_esp(data, uid)
-                    
-                    await websocket.send_text(json.dumps({"message": "Control command received and processed"}))
-
+                    if source == 'esp32':
+                        # Kirim data ke WebSocket dengan source 'aplikasi'
+                        frontend_ws = websocket_manager.get_websocket(uid, 'aplikasi')
+                        if frontend_ws:
+                            await frontend_ws.send_text(json.dumps({"message": "Data received from ESP32", "data": update_dict}))
+                        else:
+                            print(f"No active WebSocket connection for UID {uid} with source 'aplikasi'")
+                    elif source == 'aplikasi':
+                        # Kirim perintah ke ESP32
+                        await websocket_manager.send_command_to_esp(data, uid)
+                        await websocket.send_text(json.dumps({"message": "Control command received and processed"}))
 
                 except json.JSONDecodeError:
                     print("Invalid JSON data received")
@@ -169,3 +180,4 @@ async def websocket_control(websocket: WebSocket, uid: str):
     finally:
         await websocket_manager.disconnect(websocket, uid)
         print(f"WebSocket connection closed for UID {uid}")
+
