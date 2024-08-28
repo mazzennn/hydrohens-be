@@ -255,8 +255,8 @@ async def get_repory_data_by_filter(uid: str, filter: str):
                 # Calculate daily averages
                 result = calculate_daily_averages(data)
             elif filter == 'month':
-                # Calculate weekly averages
-                result = calculate_weekly_averages(data)
+                # Calculate daily averages
+                result = calculate_daily_averages(data)
             else:
                 return {"error": "Invalid filter value"}
 
