@@ -31,7 +31,7 @@ class WebSocketManager:
 
     async def broadcast(self, message: str, uid: str):
         if uid in self.active_connections:
-            for connection in self.active_connections[uid]:
+            for source, connection in self.active_connections[uid].items():
                 try:
                     await connection.send_text(message)
                 except Exception as e:
