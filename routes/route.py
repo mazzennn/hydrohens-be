@@ -2,10 +2,10 @@ from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSoc
 from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid, serialize_document
 from typing import List
 from schemas.user_schema import UserCreate, UserResponse
-from models.user_model import User
+from models.user_model import User, ChangePasswordRequest
 from schemas.switch_schema import SwitchStatus
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token
+from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token, verify_password
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
@@ -17,6 +17,24 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 30
 ACCESS_TOKEN_EXPIRE_DAYS = 1
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+
+
+@router.post("/change-password")
+async def change_password(request: ChangePasswordRequest, current_user: User = Depends(get_current_user)):
+    # Verifikasi password lama
+    if not verify_password(request.current_password, current_user.password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    
+    # Hash password baru
+    hashed_password = hash_password(request.new_password)
+    
+    # Update password di database
+    users_collection.update_one({"email": current_user.email}, {"$set": {"password": hashed_password}})
+    
+    return {"message": "Password updated successfully"}
   
 @router.get("/users/me", response_model=UserResponse)
 async def read_users_me(current_user: UserResponse = Depends(get_current_user)):
@@ -25,7 +43,7 @@ async def read_users_me(current_user: UserResponse = Depends(get_current_user)):
 @router.get("/users", response_model=List[UserResponse])
 async def get_users():
     users = users_collection.find()
-    user_list = [{"id": str(user["_id"]), "name": user["name"], "email": user["email"]} for user in users]
+    user_list = [{"id": str(user["_id"]), "name": user["name"], "email": user["email"], "profileImage": user["profileImage"]} for user in users]
     return user_list
   
 #Register
