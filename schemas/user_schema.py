@@ -10,3 +10,4 @@ class UserResponse(BaseModel):
     name: str
     email: str
     id: str
+    profileImage: str = "default-profile.png"
