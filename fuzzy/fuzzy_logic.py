@@ -2,60 +2,71 @@ import numpy as np
 import skfuzzy as fuzz
 from skfuzzy import control as ctrl
 
-def setup_simple_fuzzy_system():
-    # Definisikan variabel input dan output
-    ph = ctrl.Antecedent(np.arange(0, 14, 0.1), 'ph')
-    solids = ctrl.Antecedent(np.arange(0, 3000, 1), 'solids')
-    turbidity = ctrl.Antecedent(np.arange(0, 10, 0.1), 'turbidity')
-    potability = ctrl.Consequent(np.arange(0, 11, 0.1), 'potability')
+# Definisikan variabel input dan output
+ph = ctrl.Antecedent(np.arange(0, 14, 0.1), 'ph')
+solids = ctrl.Antecedent(np.arange(0, 3000, 1), 'solids')
+turbidity = ctrl.Antecedent(np.arange(0, 10, 0.1), 'turbidity')
+potability = ctrl.Consequent(np.arange(0, 11, 0.1), 'potability')
 
-    # Definisikan fungsi keanggotaan
-    ph['very_low'] = fuzz.trapmf(ph.universe, [0, 0, 3, 4])
-    ph['low'] = fuzz.trimf(ph.universe, [3, 5, 6])
-    ph['optimal'] = fuzz.trimf(ph.universe, [5, 6.5, 8])
-    ph['high'] = fuzz.trimf(ph.universe, [7, 8.5, 10])
-    ph['very_high'] = fuzz.trapmf(ph.universe, [9, 10, 14, 14])
+# Definisikan fungsi keanggotaan untuk pH
+ph['acidic'] = fuzz.trapmf(ph.universe, [0, 0, 5, 6])  # Asam
+ph['slightly_acidic'] = fuzz.trimf(ph.universe, [5, 6, 7])  # Agak Asam
+ph['neutral'] = fuzz.trimf(ph.universe, [6, 7, 8])  # Netral
+ph['slightly_basic'] = fuzz.trimf(ph.universe, [7, 8, 9])  # Agak Basa
+ph['basic'] = fuzz.trapmf(ph.universe, [8, 9, 14, 14])  # Basa
 
-    # Definisikan fungsi keanggotaan untuk Solids
-    solids['low'] = fuzz.trimf(solids.universe, [0, 0, 500])
-    solids['medium'] = fuzz.trimf(solids.universe, [500, 750, 1000])
-    solids['high'] = fuzz.trapmf(solids.universe, [750, 1000, 1500, 1500])
+# Definisikan fungsi keanggotaan untuk Solids
+solids['low'] = fuzz.trimf(solids.universe, [0, 0, 500])  # Rendah
+solids['medium'] = fuzz.trimf(solids.universe, [500, 1000, 1500])  # Sedang
+solids['high'] = fuzz.trapmf(solids.universe, [1000, 1500, 3000, 3000])  # Tinggi
 
-    # Definisikan fungsi keanggotaan untuk Turbidity
-    turbidity['low'] = fuzz.trimf(turbidity.universe, [0, 1, 2.5])
-    turbidity['medium'] = fuzz.trimf(turbidity.universe, [2, 5, 7])
-    turbidity['high'] = fuzz.trimf(turbidity.universe, [5, 8, 10])
+# Definisikan fungsi keanggotaan untuk Turbidity
+turbidity['low'] = fuzz.trapmf(turbidity.universe, [0, 0, 2, 5])  # Rendah
+turbidity['medium'] = fuzz.trimf(turbidity.universe, [2, 5, 8])  # Sedang
+turbidity['high'] = fuzz.trapmf(turbidity.universe, [5, 8, 10, 10])  # Tinggi
 
-    # Definisikan fungsi keanggotaan untuk Potability
-    potability['not_potable'] = fuzz.trapmf(potability.universe, [0, 0, 2, 4])
-    potability['moderate'] = fuzz.trimf(potability.universe, [3, 5, 7])
-    potability['potable'] = fuzz.trapmf(potability.universe, [6, 8, 10, 10])
+# Definisikan fungsi keanggotaan untuk Potability
+potability['not_potable'] = fuzz.trapmf(potability.universe, [0, 0, 3, 5])  # Not Potable
+potability['moderate'] = fuzz.trimf(potability.universe, [3, 5, 7])  # Moderate
+potability['potable'] = fuzz.trapmf(potability.universe, [5, 7, 10, 10])  # Potable
 
-    # Definisikan aturan fuzzy
-    rule1 = ctrl.Rule(ph['optimal'] & solids['low'] & turbidity['low'], potability['potable'])
-    rule2 = ctrl.Rule(ph['very_low'] | ph['very_high'] & (solids['high'] | solids['medium']) & (turbidity['high'] | turbidity['medium']), potability['not_potable'])
-    rule3 = ctrl.Rule((ph['low'] | ph['high']) & solids['medium'] & turbidity['medium'], potability['moderate'])
-    rule4 = ctrl.Rule(ph['optimal'] & solids['medium'] & turbidity['low'], potability['potable'])
-    rule5 = ctrl.Rule(ph['optimal'] & solids['low'] & turbidity['medium'], potability['potable'])
-    rule6 = ctrl.Rule((ph['low'] | ph['high']) & solids['low'] & turbidity['medium'], potability['moderate'])
-    rule7 = ctrl.Rule(ph['optimal'] & solids['medium'] & (turbidity['high'] | turbidity['medium']), potability['moderate'])
-    rule8 = ctrl.Rule(ph['optimal'] & solids['high'] & (turbidity['medium'] | turbidity['low']), potability['moderate'])
-    rule9 = ctrl.Rule(ph['optimal'] & solids['low'] & turbidity['high'], potability['moderate'])
-    rule10 = ctrl.Rule(ph['optimal'] & solids['high'] & turbidity['high'], potability['not_potable'])
-    rule11 = ctrl.Rule((ph['very_low'] | ph['very_high']) & solids['low'] & turbidity['low'], potability['not_potable'])
-    rule12 = ctrl.Rule((ph['very_low'] | ph['very_high']) & solids['medium'] & turbidity['low'], potability['moderate'])
-    rule13 = ctrl.Rule(ph['high'] & solids['high'] & (turbidity['high'] | turbidity['medium']), potability['not_potable'])
-    rule14 = ctrl.Rule(ph['high'] & solids['medium'] & turbidity['high'], potability['not_potable'])
+# List untuk menyimpan aturan fuzzy
+rules = []
 
-    # Membuat sistem kontrol fuzzy
-    potability_ctrl = ctrl.ControlSystem([rule1, rule2, rule3, rule4, rule5, rule6, rule7, rule8, rule9, rule10, rule11, rule12, rule13, rule14])
-    return ctrl.ControlSystemSimulation(potability_ctrl)
+# Aturan untuk `not_potable`
+rules.append(ctrl.Rule(
+    (ph['acidic'] | ph['basic']) |
+    (ph['slightly_acidic'] & (solids['high'] | turbidity['high'])) |
+    (ph['slightly_basic'] & (solids['high'] | turbidity['high'])) |
+    (ph['neutral'] & (solids['high'] | turbidity['high'])),
+    potability['not_potable']))
 
-def calculate_potability(ph, solids, turbidity):
-    print(f"Input values: pH={ph}, Solids={solids}, Turbidity={turbidity}") 
-    sim = setup_simple_fuzzy_system()
-    sim.input['ph'] = ph
-    sim.input['solids'] = solids
-    sim.input['turbidity'] = turbidity
-    sim.compute()
-    return sim.output['potability']
+# Aturan untuk `moderate`
+rules.append(ctrl.Rule(
+    (ph['slightly_acidic'] | ph['slightly_basic'] | ph['neutral']) &
+    (solids['medium'] | turbidity['medium']) |
+    (ph['neutral'] & turbidity['high']),
+    potability['moderate']))
+
+# Aturan untuk `potable`
+rules.append(ctrl.Rule(
+    ph['neutral'] & solids['low'] & (turbidity['low'] | turbidity['medium']),
+    potability['potable']))
+
+# Aturan tambahan untuk `moderate` dengan `slightly_basic`
+rules.append(ctrl.Rule(ph['slightly_basic'] & solids['low'] & turbidity['low'], potability['potable']))
+
+# Aturan tambahan untuk `moderate` dengan `slightly_acidic`
+rules.append(ctrl.Rule(ph['slightly_acidic'] & solids['low'] & turbidity['low'], potability['potable']))
+
+# Menggabungkan aturan ke dalam sistem kontrol fuzzy
+potability_ctrl = ctrl.ControlSystem(rules)
+potability_sim = ctrl.ControlSystemSimulation(potability_ctrl)
+
+# Fungsi untuk menghitung potabilitas
+def calculate_potability(ph_value, solids_value, turbidity_value):
+    potability_sim.input['ph'] = ph_value
+    potability_sim.input['solids'] = solids_value
+    potability_sim.input['turbidity'] = turbidity_value
+    potability_sim.compute()
+    return potability_sim.output['potability']

@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
 MONGODB_URL = "mongodb+srv://zaenulmuntaha00:LIIu1tHCI47UY1g7@hydrohens.jth54.mongodb.net/"
+# URL MongoDB untuk database lokal
+# MONGODB_URL = "mongodb://localhost:27017"
 
 client = MongoClient(MONGODB_URL)
 
