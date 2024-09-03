@@ -49,9 +49,10 @@ async def get_users():
 #Register
 @router.post("/user/register", response_model=UserResponse)
 async def register_user(user: UserCreate):
+    formatted_username = " ".join([word.capitalize() for word in user.name.split()])
     hashed_password = hash_password(user.password)
     user_data = {
-        "name": user.name,
+        "name": formatted_username,
         "email": user.email,
         "password": hashed_password,
         "profileImage": user.profileImage
@@ -123,6 +124,9 @@ async def get_switch_status(uid: str):
 
     # Mengambil data dari MongoDB
     document = collection_control.find_one({"uid": uid})
+    
+    if document is None:
+        raise HTTPException(status_code=404, detail="Data not found")
 
     # Mengembalikan status switch dengan nilai default jika tidak ditemukan
     switch_state = {
