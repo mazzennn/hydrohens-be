@@ -7,6 +7,7 @@ from models.user_model import User
 import bcrypt
 from typing import Union
 import secrets
+import re
 
 SECRET_KEY = secrets.token_urlsafe(32)
 ALGORITHM = "HS256"
@@ -83,3 +84,28 @@ async def validate_token(token: str) -> dict:
         return {"message": "Token is valid"}
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    
+def validate_password(password: str):
+    if len(password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password harus minimal 8 karakter."
+        )
+    
+    if not re.search("[A-Z]", password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password harus mengandung setidaknya satu huruf besar."
+        )
+    
+    if not re.search("[a-z]", password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password harus mengandung setidaknya satu huruf kecil."
+        )
+    
+    if not re.search("[0-9]", password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password harus mengandung setidaknya satu angka."
+        )

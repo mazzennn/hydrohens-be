@@ -5,7 +5,7 @@ from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User, ChangePasswordRequest
 from schemas.switch_schema import SwitchStatus
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token, verify_password
+from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token, verify_password, validate_password
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint, websocket_control
@@ -27,6 +27,8 @@ async def change_password(request: ChangePasswordRequest, current_user: User = D
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
+        
+    validate_password(request.new_password)
     
     # Hash password baru
     hashed_password = hash_password(request.new_password)
@@ -49,6 +51,13 @@ async def get_users():
 #Register
 @router.post("/user/register", response_model=UserResponse)
 async def register_user(user: UserCreate):
+
+    validate_password(user.password)
+    existing_user = users_collection.find_one({"email": user.email})
+    
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
     formatted_username = " ".join([word.capitalize() for word in user.name.split()])
     hashed_password = hash_password(user.password)
     user_data = {
