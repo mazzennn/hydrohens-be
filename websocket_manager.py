@@ -3,8 +3,6 @@ from config.database import get_collection_for_uid, is_valid_uid, update_user_sw
 from datetime import datetime
 import json
 from fuzzy.fuzzy_logic import calculate_potability
-import asyncio
-# from config.esp_utils import send_command_to_esp
 from models.control_model import ControlSwitchUpdate
 from typing import Dict, Optional
 
@@ -78,16 +76,25 @@ async def websocket_endpoint(websocket: WebSocket, uid: str):
 
                 try:
                     data_dict = json.loads(data)
+                    
+                    data_dict['timestamp'] = datetime.utcnow().isoformat()
+                    
+                    # Simpan data sensor utama ke MongoDB
+                    main_sensors_data = data_dict.get("main_sensors", {})
+                    # Ambil hanya data pH, TDS, turbidity, dan temperature
+                    filtered_data = {
+                        "TDS": main_sensors_data.get("TDS"),
+                        "pH": main_sensors_data.get("pH"),
+                        "turbidity": main_sensors_data.get("turbidity"),
+                        "temperature": main_sensors_data.get("temperature"),
+                        "timestamp": data_dict['timestamp'] 
+                    }
+                    collection.insert_one(filtered_data)
+                    print(f"Data saved to MongoDB for UID {uid}: {filtered_data}")
 
-                    if 'timestamp' not in data_dict:
-                        data_dict['timestamp'] = datetime.utcnow().isoformat()
-
-                    result = collection.insert_one(data_dict)
-                    print(f"Data saved to MongoDB for UID {uid}: {data_dict}")
-
-                    ph = data_dict.get('pH')
-                    tds = data_dict.get('TDS')
-                    turbidity = data_dict.get('turbidity')
+                    ph = main_sensors_data.get('pH')
+                    tds = main_sensors_data.get('TDS')
+                    turbidity = main_sensors_data.get('turbidity')
 
                     if ph is not None and tds is not None and turbidity is not None:
                         try:
