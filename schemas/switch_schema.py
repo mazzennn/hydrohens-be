@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import Dict
+from typing import Dict, List
 
 class SwitchStatus(BaseModel):
     switch1: bool
@@ -8,3 +8,10 @@ class SwitchStatus(BaseModel):
     switch4: bool
     switch5: bool
     switch6: bool
+    
+class Switch(BaseModel):
+    id: str
+    status: bool
+    
+class SwitchResponse(BaseModel):
+    switches: List[Switch]
