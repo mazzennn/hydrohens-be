@@ -1,10 +1,11 @@
 from pymongo import MongoClient
 from bson import ObjectId
-from typing import Dict, Any
+from typing import Dict, Any, List
 from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
-MONGODB_URL = "mongodb+srv://zaenulmuntaha00:LIIu1tHCI47UY1g7@hydrohens.jth54.mongodb.net/"
+# MONGODB_URL = "mongodb+srv://zaenulmuntaha00:LIIu1tHCI47UY1g7@hydrohens.jth54.mongodb.net/"
+MONGODB_URL = "mongodb+srv://zaenulmuntaha00:siunlKANHluUo24c@hydrohens.jth54.mongodb.net/?retryWrites=true&w=majority&appName=Hydrohens"
 # URL MongoDB untuk database lokal
 # MONGODB_URL = "mongodb://localhost:27017"
 
@@ -40,12 +41,13 @@ def is_valid_uid(uid: str) -> bool:
         # upsert=True                  # Jika tidak ditemukan, buat dokumen baru
 
 
-async def update_user_switch(uid: str, switch_updates: dict):
+async def update_user_switch(uid: str, switches: List[dict]):
     # Filter untuk mencari dokumen dengan UID tertentu
     filter_criteria = {"uid": uid}
     
     # Update data dengan $set
-    update_data = {"$set": switch_updates}
+    update_data = {"$set": {"switches": switches}}
+    print(f"Switches updated in database {uid}: {update_data}")
     
     # Perbarui dokumen yang sesuai dengan filter
     result = collection_control.update_one(filter_criteria, update_data, upsert=True)

@@ -8,117 +8,65 @@ from typing import Dict, Optional
 
 class WebSocketManager:
     def __init__(self):
-        self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
+        self.active_connections: Dict[str, WebSocket] = {}
 
+    # Menghubungkan websocket berdasarkan UID dan source
     async def connect(self, websocket: WebSocket, uid: str, source: str):
-        if uid not in self.active_connections:
-            self.active_connections[uid] = {}
-        self.active_connections[uid][source] = websocket
+        # Menyimpan koneksi berdasarkan kombinasi uid dan source
+        self.active_connections[(uid, source)] = websocket
+        await websocket.accept()
 
-    def get_websocket(self, uid: str, source: str) -> Optional[WebSocket]:
-        return self.active_connections.get(uid, {}).get(source)
+    # Memutuskan koneksi berdasarkan UID dan source
+    async def disconnect(self, uid: str, source: str):
+        if (uid, source) in self.active_connections:
+            del self.active_connections[(uid, source)]
 
-    async def disconnect(self, websocket: WebSocket, uid: str):
-        if uid in self.active_connections:
-            for source, ws in self.active_connections[uid].items():
-                if ws == websocket:
-                    del self.active_connections[uid][source]
-                    break
-            if not self.active_connections[uid]:
-                del self.active_connections[uid]
+    # Mengirim pesan ke klien berdasarkan UID dan source
+    async def send_to_client(self, uid: str, source: str, message: str):
+        websocket = self.active_connections.get((uid, source))
+        if websocket:
+            await websocket.send_text(message)
 
-    async def broadcast(self, message: str, uid: str):
-        if uid in self.active_connections:
-            for source, connection in self.active_connections[uid].items():
-                try:
-                    await connection.send_text(message)
-                except Exception as e:
-                    print(f"Failed to send message to WebSocket: {e}")
-                    
-    def get_esp_websocket(self, uid: str) -> WebSocket:
-        esp_websocket = self.active_connections.get(uid)
-        if esp_websocket:
-            print(f"Found WebSocket connection for UID {uid}")
-        else:
-            print(f"No WebSocket connection found for UID {uid}")
-        return esp_websocket
-    
-    async def send_command_to_esp(self, data: str, uid: str):
-        esp_websocket = self.get_websocket(uid, 'esp32')  # Mengambil WebSocket untuk source 'esp32'
-        
-        if esp_websocket:
-            try:
-                await esp_websocket.send_text(data)
-                print(f"Sent command to ESP32 with UID {uid}: {data}")
-            except Exception as e:
-                print(f"Failed to send command to ESP32 with UID {uid}: {str(e)}")
-        else:
-            print(f"No WebSocket connection found for ESP32 with UID {uid}")
-
+    # Mendapatkan websocket berdasarkan UID dan source
+    def get_websocket(self, uid: str, source: str):
+        return self.active_connections.get((uid, source))
 
 websocket_manager = WebSocketManager()
 
-async def websocket_endpoint(websocket: WebSocket, uid: str):
+async def websocket_endpoint(websocket: WebSocket, uid: str, source: str):
     if not is_valid_uid(uid):
         await websocket.close(code=4001)
         print(f"Connection refused: Invalid UID {uid}")
         return
 
-    await websocket.accept() 
-    await websocket_manager.connect(websocket, uid, 'monitoring')
+    # Menghubungkan websocket dengan UID dan source
+    await websocket_manager.connect(websocket, uid, source)
     collection = get_collection_for_uid(uid)
 
     try:
         while True:
             try:
                 data = await websocket.receive_text()
-                print(f"Data received: {data}")
+                print(f"Data received from {source}: {data}")
 
                 try:
                     data_dict = json.loads(data)
+
+                    # Proses berdasarkan tipe pesan
+                    message_type = data_dict.get("type")
                     
-                    data_dict['timestamp'] = datetime.utcnow().isoformat()
-                    
-                    # Simpan data sensor utama ke MongoDB
-                    main_sensors_data = data_dict.get("main_sensors", {})
-                    # Ambil hanya data pH, TDS, turbidity, dan temperature
-                    filtered_data = {
-                        "TDS": main_sensors_data.get("TDS"),
-                        "pH": main_sensors_data.get("pH"),
-                        "turbidity": main_sensors_data.get("turbidity"),
-                        "temperature": main_sensors_data.get("temperature"),
-                        "timestamp": data_dict['timestamp'] 
-                    }
-                    collection.insert_one(filtered_data)
-                    print(f"Data saved to MongoDB for UID {uid}: {filtered_data}")
-
-                    ph = main_sensors_data.get('pH')
-                    tds = main_sensors_data.get('TDS')
-                    turbidity = main_sensors_data.get('turbidity')
-
-                    if ph is not None and tds is not None and turbidity is not None:
-                        try:
-                            quality = calculate_potability(ph, tds, turbidity)
-                            data_dict['quality'] = quality
-
-                            serialized_data = json.dumps(data_dict, default=str)
-                            await websocket_manager.broadcast(serialized_data, uid)
-                            print(f"Data sent to client: {serialized_data}")
-
-                        except Exception as fuzzy_error:
-                            print(f"Fuzzy logic error: {fuzzy_error}")
-                            await websocket.send_text("Fuzzy logic processing error")
+                    if message_type == "monitoring":
+                        await handle_monitoring(data_dict, uid, collection, source)
+                    elif message_type == "control":
+                        await handle_control(data_dict, uid, source)  # Pastikan source dikirim di sini
                     else:
-                        await websocket.send_text("Incomplete data received")
+                        await websocket.send_text("Unknown message type")
 
                 except json.JSONDecodeError:
                     print("Invalid JSON data received")
                     await websocket.send_text("Invalid JSON data")
 
-                await websocket.send_text("Data received and processed")
-
             except RuntimeError as e:
-                # Handle WebSocket disconnect error
                 print(f"WebSocket disconnected: {e}")
                 break
 
@@ -126,65 +74,83 @@ async def websocket_endpoint(websocket: WebSocket, uid: str):
         print(f"Unexpected error: {e}")
 
     finally:
-        await websocket_manager.disconnect(websocket, uid)
-        print(f"WebSocket connection closed for UID {uid}")
-        
-        
-async def websocket_control(websocket: WebSocket, uid: str, source: str):
-    if not is_valid_uid(uid):
-        await websocket.close(code=4001)
-        print(f"Connection refused: Invalid UID {uid}")
+        await websocket_manager.disconnect(uid, source)
+        print(f"WebSocket connection closed for UID {uid}, source {source}")
+
+
+async def handle_monitoring(data_dict, uid: str, collection, source: str):
+    """
+    Handle monitoring data from IoT device.
+    """
+    data_dict['timestamp'] = datetime.utcnow().isoformat()
+
+    # Simpan data sensor utama ke MongoDB
+    main_sensors_data = data_dict.get("main_sensors", {})
+    filtered_data = {
+        "TDS": main_sensors_data.get("TDS"),
+        "pH": main_sensors_data.get("pH"),
+        "turbidity": main_sensors_data.get("turbidity"),
+        "temperature": main_sensors_data.get("temperature"),
+        "timestamp": data_dict['timestamp']
+    }
+    collection.insert_one(filtered_data)
+    print(f"Data saved to MongoDB for UID {uid}: {filtered_data}")
+
+    # Proses fuzzy logic untuk kualitas air
+    ph = main_sensors_data.get('pH')
+    tds = main_sensors_data.get('TDS')
+    turbidity = main_sensors_data.get('turbidity')
+
+    if ph is not None and tds is not None and turbidity is not None:
+        try:
+            quality = calculate_potability(ph, tds, turbidity)
+            data_dict['quality'] = quality
+
+            serialized_data = json.dumps(data_dict, default=str)
+            
+            # Kirim data monitoring kembali ke aplikasi atau ESP32 berdasarkan source
+            if source == 'aplikasi':
+                await websocket_manager.send_to_client(uid, 'esp32', serialized_data)
+                print(f"Monitoring data sent to ESP32 for UID {uid}: {serialized_data}")
+            elif source == 'esp32':
+                await websocket_manager.send_to_client(uid, 'aplikasi', serialized_data)
+                print(f"Monitoring data sent to aplikasi for UID {uid}: {serialized_data}")
+            
+        except Exception as fuzzy_error:
+            print(f"Fuzzy logic error: {fuzzy_error}")
+    else:
+        print("Incomplete monitoring data received")
+
+async def handle_control(data_dict, uid: str, source: str):
+    """
+    Handle control commands from client or server.
+    """
+    controls = data_dict.get("switches", [])
+    if not controls:
+        print(f"No valid control keys provided for UID {uid}")
         return
 
-    await websocket.accept() 
-    await websocket_manager.connect(websocket, uid, source)
-
+    # Update switches in MongoDB
     try:
-        while True:
-            try:
-                data = await websocket.receive_text()
-                print(f"Control command received from {source}: {data}")
+        result = await update_user_switch(uid, controls)
+        print(f"Switches updated in MongoDB for UID {uid}: {controls}")
 
-                try:
-                    switch_updates = ControlSwitchUpdate.parse_raw(data)
-                    update_dict = switch_updates.dict(exclude_unset=True)
+        # Kirim perintah kontrol kembali ke ESP32 atau aplikasi
+        if source == 'aplikasi':
+            esp_websocket = websocket_manager.get_websocket(uid, 'esp32')
+            if esp_websocket:
+                await esp_websocket.send_text(json.dumps({"message": "Control command executed", "data": controls}))
+                print(f"Control command sent to ESP32 for UID {uid}: {controls}")
+            else:
+                print(f"No active WebSocket connection for UID {uid} with source 'esp32'")
 
-                    if not update_dict:
-                        await websocket.send_text("No valid control keys provided")
-                        continue
+        elif source == 'esp32':
+            app_websocket = websocket_manager.get_websocket(uid, 'aplikasi')
+            if app_websocket:
+                await app_websocket.send_text(json.dumps({"message": "Control command received and processed", "data": controls}))
+                print(f"Control command sent to aplikasi for UID {uid}: {controls}")
+            else:
+                print(f"No active WebSocket connection for UID {uid} with source 'aplikasi'")
 
-                    # Update switches in MongoDB
-                    result = await update_user_switch(uid, update_dict)
-                    print(f"Switches updated in MongoDB for UID {uid}: {update_dict}")
-
-                    if source == 'esp32':
-                        # Kirim data ke WebSocket dengan source 'aplikasi'
-                        frontend_ws = websocket_manager.get_websocket(uid, 'aplikasi')
-                        if frontend_ws:
-                            await frontend_ws.send_text(json.dumps({"message": "Data received from ESP32", "data": update_dict}))
-                        else:
-                            print(f"No active WebSocket connection for UID {uid} with source 'aplikasi'")
-                    elif source == 'aplikasi':
-                        # Kirim perintah ke ESP32
-                        await websocket_manager.send_command_to_esp(data, uid)
-                        await websocket.send_text(json.dumps({"message": "Control command received and processed"}))
-
-                except json.JSONDecodeError:
-                    print("Invalid JSON data received")
-                    await websocket.send_text("Invalid JSON data")
-                except Exception as e:
-                    error_message = f"Error processing control command: {str(e)}"
-                    print(error_message)
-                    await websocket.send_text(json.dumps({"error": error_message}))
-
-            except RuntimeError as e:
-                print(f"WebSocket disconnected: {e}")
-                break
-            except Exception as e:
-                print(f"Unexpected error: {e}")
-                break
-
-    finally:
-        await websocket_manager.disconnect(websocket, uid)
-        print(f"WebSocket connection closed for UID {uid}")
-
+    except Exception as e:
+        print(f"Error updating switches for UID {uid}: {e}")

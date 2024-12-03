@@ -1,14 +1,14 @@
 from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSocketDisconnect, Request, Query
-from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid, serialize_document
+from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid, serialize_document, collection_switch
 from typing import List
 from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User, ChangePasswordRequest
-from schemas.switch_schema import SwitchStatus
+from schemas.switch_schema import SwitchStatus, SwitchResponse
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token, verify_password, validate_password
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
-from websocket_manager import websocket_endpoint, websocket_control
+from websocket_manager import websocket_endpoint
 from pymongo import DESCENDING
 
 router = APIRouter()
@@ -101,8 +101,9 @@ async def test_connection():
     return {"message": "Backend is connected"}
     
 @router.websocket("/ws/{uid}")
-async def websocket_route(websocket: WebSocket, uid: str):
-    await websocket_endpoint(websocket, uid)
+async def websocket_route(websocket: WebSocket, uid: str, source: str):
+    await websocket_endpoint(websocket, uid, source)
+
         
 @router.get("/data/{uid}")
 async def get_data(uid: str):
@@ -122,35 +123,50 @@ async def refresh_token(token: str = Depends(oauth2_scheme)):
     new_token = refresh_access_token(token)
     return {"new_token": new_token}
 
-@router.websocket("/ws/control/{uid}")
-async def websocket_route(websocket: WebSocket, uid: str, source: str):
-    await websocket_control(websocket, uid, source)
+# @router.websocket("/ws/control/{uid}")
+# async def websocket_route(websocket: WebSocket, uid: str, source: str):
+#     await websocket_control(websocket, uid, source)
     
-@router.get("/switch-status/{uid}", response_model=SwitchStatus)
+# @router.get("/switch-status/{uid}", response_model=SwitchStatus)
+# async def get_switch_status(uid: str):
+#     if not is_valid_uid(uid):
+#         raise HTTPException(status_code=400, detail="Invalid UID")
+
+#     # Mengambil data dari MongoDB
+#     document = collection_control.find_one({"uid": uid})
+    
+#     if document is None:
+#         raise HTTPException(status_code=404, detail="Data not found")
+
+#     # Mengembalikan status switch dengan nilai default jika tidak ditemukan
+#     switch_state = {
+#         "switch1": document.get("switch1", False),
+#         "switch2": document.get("switch2", False),
+#         "switch3": document.get("switch3", False),
+#         "switch4": document.get("switch4", False),
+#         "switch5": document.get("switch5", False),
+#         "switch6": document.get("switch6", False),
+#     }
+
+#     print(f"Switch state to be returned: {switch_state}")
+
+#     return SwitchStatus(**switch_state)
+    
+@router.get("/switch-status-2/{uid}", response_model=SwitchResponse)
 async def get_switch_status(uid: str):
     if not is_valid_uid(uid):
         raise HTTPException(status_code=400, detail="Invalid UID")
 
     # Mengambil data dari MongoDB
-    document = collection_control.find_one({"uid": uid})
+    switch_data  = collection_control.find_one({"uid": uid})
     
-    if document is None:
+    if switch_data is None:
         raise HTTPException(status_code=404, detail="Data not found")
-
-    # Mengembalikan status switch dengan nilai default jika tidak ditemukan
-    switch_state = {
-        "switch1": document.get("switch1", False),
-        "switch2": document.get("switch2", False),
-        "switch3": document.get("switch3", False),
-        "switch4": document.get("switch4", False),
-        "switch5": document.get("switch5", False),
-        "switch6": document.get("switch6", False),
-    }
-
-    print(f"Switch state to be returned: {switch_state}")
-
-    return SwitchStatus(**switch_state)
     
+    if switch_data:
+        return {"switches": switch_data["switches"]}
+    else:
+        return {"switches": []}
 
 @router.get("/latest-data-limit/{uid}")
 async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)):
