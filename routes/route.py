@@ -1,9 +1,10 @@
 from fastapi import APIRouter, HTTPException, Depends, status, WebSocket, WebSocketDisconnect, Request, Query
-from config.database import users_collection, collection_sensor, get_collection_for_uid, collection_control, is_valid_uid, serialize_document, collection_switch
+from config.database import users_collection, get_collection_for_uid, collection_control, is_valid_uid, serialize_document, collection_switch, collection_selector
 from typing import List
 from schemas.user_schema import UserCreate, UserResponse
 from models.user_model import User, ChangePasswordRequest
 from schemas.switch_schema import SwitchStatus, SwitchResponse
+from schemas.selector_schema import SelectorData
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from routes.auth import authenticate_user, create_access_token, get_current_user, hash_password, validate_token, refresh_access_token, verify_password, validate_password
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
@@ -167,6 +168,26 @@ async def get_switch_status(uid: str):
         return {"switches": switch_data["switches"]}
     else:
         return {"switches": []}
+    
+@router.get("/selector/{uid}", response_model=SelectorData)
+async def get_switch_selector(uid: str):
+    if not is_valid_uid(uid):
+        raise HTTPException(status_code=400, detail="Invalid UID")
+
+    # Mengambil data dari MongoDB
+    selector_data  = collection_selector.find_one({"uid": uid})
+    
+    if selector_data is None:
+        raise HTTPException(status_code=404, detail="Data not found")
+    
+    # Mengonversi data ke format yang sesuai
+    data = SelectorData(
+        uid=selector_data["uid"],
+        selector=selector_data["selector"],
+        timestamp=selector_data["timestamp"]
+    )
+    
+    return data
 
 @router.get("/latest-data-limit/{uid}")
 async def get_data_with_limit(uid: str, limit: int = Query(200, ge=1, le=100000)):

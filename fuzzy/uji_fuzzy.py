@@ -4,16 +4,17 @@ def test_calculate_potability():
     # Data uji: (pH, Solids, Turbidity) 
     test_data = [
     # Test cases based on your provided data
-        (3.0, 1500, 8),  # Expected: not_potable
-        (4.5, 1200, 6),  # Expected: not_potable
-        (6.8, 800, 3),   # Expected: potable
-        (7.5, 900, 3),  # Expected: potable
-        (6.6, 900, 5),   # Expected: moderate
-        (6.5, 950, 3),   # Expected: moderate
-        (7.0, 800, 2),  # Expected: potable
-        (7.5, 800, 3),   # Expected: potable
-        (8.0, 500, 1),  # Expected: potable
-        (8.4, 700, 4),  # Expected: potable
+        (7.1, 380, 9.2),  # Expected: not_potable
+        (7.1, 293, 4.8),  # Expected: not_potable
+        (6.9, 228, 4.8),   # Expected: potable
+        (6.8, 82, 5),  # Expected: potable
+        (6.9, 78, 3.3),   # Expected: moderate
+        (6.8, 82, 4.3),   # Expected: moderate
+        (6.8, 82, 5),  # Expected: potable
+        (7, 85, 4.9),   # Expected: potable
+        (7.1, 78, 3.3),  # Expected: potable
+        (7.2, 82, 3.3),  # Expected: potable
+        
         (3.5, 2000, 6),  # Expected: not_potable
         (6.7, 2000, 5),  # Expected: moderate
         (7.3, 3500, 5),  # Expected: moderate
