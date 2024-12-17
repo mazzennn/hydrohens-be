@@ -32,3 +32,17 @@ const WS_BASE_URL = 'ws://<ip address>:8000';
 ```bash
 uvicorn main:app --host 0.0.0.0
 ```
+
+## Cara Menjalankan Backend dengan Ngrok
+
+### Step 1: Run the server backend
+
+```bash
+uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+### Step 2: Command Ngrok
+
+```bash
+ngrok http 8000
+```

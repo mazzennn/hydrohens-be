@@ -18,6 +18,7 @@ collection_name = db["hydrohens"]
 collection_sensor = db["sensor_readings"]
 collection_control = db["controls"]
 collection_switch = db["switchs"]
+collection_selector = db["selector"]
 
 def get_collection_for_uid(uid: str):
     return db[uid]
@@ -52,6 +53,28 @@ async def update_user_switch(uid: str, switches: List[dict]):
     # Perbarui dokumen yang sesuai dengan filter
     result = collection_control.update_one(filter_criteria, update_data, upsert=True)
     return result
+
+async def update_user_selector(uid: str, selector: str):
+    # Waktu saat data disimpan
+    timestamp = datetime.utcnow().isoformat()
+
+    # Data yang akan disimpan/diupdate
+    data_to_save = {
+        "uid": uid,
+        "selector": selector,
+        "timestamp": timestamp
+    }
+
+    try:
+        # Operasi upsert: cari berdasarkan UID, jika ditemukan, lakukan update; jika tidak, lakukan insert
+        collection_selector.update_one(
+            {"uid": uid},  # Kondisi pencarian: mencari berdasarkan UID
+            {"$set": data_to_save},  # Data yang akan diupdate
+            upsert=True  # Jika tidak ditemukan, maka insert data baru
+        )
+
+    except Exception as e:
+        print(f"Error while saving/updating data for UID {uid}: {e}")
 
 def get_document_for_uid(uid: str):
     collection = db['controls']  # 'controls' adalah collection utama untuk menyimpan switch data

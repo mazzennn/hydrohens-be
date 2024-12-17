@@ -1,5 +1,5 @@
 from fastapi import WebSocket
-from config.database import get_collection_for_uid, is_valid_uid, update_user_switch
+from config.database import get_collection_for_uid, is_valid_uid, update_user_switch, update_user_selector
 from datetime import datetime
 import json
 from fuzzy.fuzzy_logic import calculate_potability
@@ -12,12 +12,15 @@ class WebSocketManager:
 
     # Menghubungkan websocket berdasarkan UID dan source
     async def connect(self, websocket: WebSocket, uid: str, source: str):
+        # Check if this connection is for 'esp32' source
+        print(f"Connecting WebSocket for UID {uid}, source {source}")
         # Menyimpan koneksi berdasarkan kombinasi uid dan source
         self.active_connections[(uid, source)] = websocket
         await websocket.accept()
 
     # Memutuskan koneksi berdasarkan UID dan source
     async def disconnect(self, uid: str, source: str):
+        print(f"Disconnecting WebSocket for UID {uid}, source {source}")
         if (uid, source) in self.active_connections:
             del self.active_connections[(uid, source)]
 
@@ -26,6 +29,9 @@ class WebSocketManager:
         websocket = self.active_connections.get((uid, source))
         if websocket:
             await websocket.send_text(message)
+            print(f"Message sent to {source} for UID {uid}")
+        else:
+            print(f"No WebSocket connection for UID {uid}, source {source}")
 
     # Mendapatkan websocket berdasarkan UID dan source
     def get_websocket(self, uid: str, source: str):
@@ -59,6 +65,8 @@ async def websocket_endpoint(websocket: WebSocket, uid: str, source: str):
                         await handle_monitoring(data_dict, uid, collection, source)
                     elif message_type == "control":
                         await handle_control(data_dict, uid, source)  # Pastikan source dikirim di sini
+                    elif message_type == "selector":
+                        await handle_selector(data_dict, uid, source) 
                     else:
                         await websocket.send_text("Unknown message type")
 
@@ -108,11 +116,22 @@ async def handle_monitoring(data_dict, uid: str, collection, source: str):
 
             serialized_data = json.dumps(data_dict, default=str)
             
-            # Kirim data monitoring kembali ke aplikasi atau ESP32 berdasarkan source
-            if source == 'aplikasi':
-                await websocket_manager.send_to_client(uid, 'esp32', serialized_data)
-                print(f"Monitoring data sent to ESP32 for UID {uid}: {serialized_data}")
-            elif source == 'esp32':
+            # Jika kualitas air buruk (fuzzy < 5), kirim perintah untuk membuka keran pembuangan
+            if quality < 5:
+                command = {"action": "open_valve", "status": "true"}
+                serialized_command = json.dumps(command, default=str)
+                # Kirim perintah ke ESP32 untuk membuka keran
+                await websocket_manager.send_to_client(uid, 'esp32', serialized_command)
+                print(f"Command sent to ESP32 for UID {uid}: {serialized_command}")
+            else:
+                # Kirim nilai false jika tidak perlu membuka keran
+                command = {"action": "open_valve", "status": "false"}
+                serialized_command = json.dumps(command)
+                await websocket_manager.send_to_client(uid, 'esp32', serialized_command)
+                print(f"Command sent to ESP32 for UID {uid}: {command}")
+            
+            # Kirim data monitoring ke aplikasi (selalu kirim ke aplikasi jika source adalah aplikasi)
+            if source == 'esp32':
                 await websocket_manager.send_to_client(uid, 'aplikasi', serialized_data)
                 print(f"Monitoring data sent to aplikasi for UID {uid}: {serialized_data}")
             
@@ -139,7 +158,7 @@ async def handle_control(data_dict, uid: str, source: str):
         if source == 'aplikasi':
             esp_websocket = websocket_manager.get_websocket(uid, 'esp32')
             if esp_websocket:
-                await esp_websocket.send_text(json.dumps({"message": "Control command executed", "data": controls}))
+                await esp_websocket.send_text(json.dumps({"data": controls}))
                 print(f"Control command sent to ESP32 for UID {uid}: {controls}")
             else:
                 print(f"No active WebSocket connection for UID {uid} with source 'esp32'")
@@ -154,3 +173,35 @@ async def handle_control(data_dict, uid: str, source: str):
 
     except Exception as e:
         print(f"Error updating switches for UID {uid}: {e}")
+        
+
+async def handle_selector(data_dict, uid: str, source: str):
+    selector = data_dict.get("selector")
+    
+    if not selector:
+        print(f"No valid selector data provided for UID {uid}")
+        return
+    
+    # Simpan atau perbarui data selector ke MongoDB
+    await update_user_selector(uid, selector)
+
+    # Kirim kembali hasil selector ke ESP32 atau aplikasi
+    response_data = {
+        "message": "Selector processed",
+        "selector": selector,
+        "status": "success"
+    }
+
+    try:
+        if source == 'esp32':
+            esp_websocket = websocket_manager.get_websocket(uid, 'aplikasi')
+            if esp_websocket:
+                await esp_websocket.send_text(json.dumps(response_data))
+                print(f"Selector command sent to ESP32 for UID {uid}: {response_data}")
+            else:
+                print(f"No active WebSocket connection for UID {uid} with source 'aplikasi'")
+        else:
+            print(f"Unknown source: {source}")
+
+    except Exception as e:
+        print(f"Error processing selector for UID {uid}: {e}")
