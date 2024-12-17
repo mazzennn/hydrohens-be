@@ -10,7 +10,9 @@ from routes.auth import authenticate_user, create_access_token, get_current_user
 from routes.report_data import calculate_weekly_averages, calculate_daily_averages, calculate_hourly_averages
 from datetime import timedelta, datetime
 from websocket_manager import websocket_endpoint
-from pymongo import DESCENDING
+import csv
+import io
+from fastapi.responses import StreamingResponse
 
 router = APIRouter()
 
@@ -123,35 +125,6 @@ async def refresh_token(token: str = Depends(oauth2_scheme)):
     # Refresh the token if valid
     new_token = refresh_access_token(token)
     return {"new_token": new_token}
-
-# @router.websocket("/ws/control/{uid}")
-# async def websocket_route(websocket: WebSocket, uid: str, source: str):
-#     await websocket_control(websocket, uid, source)
-    
-# @router.get("/switch-status/{uid}", response_model=SwitchStatus)
-# async def get_switch_status(uid: str):
-#     if not is_valid_uid(uid):
-#         raise HTTPException(status_code=400, detail="Invalid UID")
-
-#     # Mengambil data dari MongoDB
-#     document = collection_control.find_one({"uid": uid})
-    
-#     if document is None:
-#         raise HTTPException(status_code=404, detail="Data not found")
-
-#     # Mengembalikan status switch dengan nilai default jika tidak ditemukan
-#     switch_state = {
-#         "switch1": document.get("switch1", False),
-#         "switch2": document.get("switch2", False),
-#         "switch3": document.get("switch3", False),
-#         "switch4": document.get("switch4", False),
-#         "switch5": document.get("switch5", False),
-#         "switch6": document.get("switch6", False),
-#     }
-
-#     print(f"Switch state to be returned: {switch_state}")
-
-#     return SwitchStatus(**switch_state)
     
 @router.get("/switch-status-2/{uid}", response_model=SwitchResponse)
 async def get_switch_status(uid: str):
@@ -339,3 +312,56 @@ async def get_report_data_for_graph(uid: str, filter: str):
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal Server Error: {str(e)}")
+
+    
+@router.get("/download-data/{uid}")
+async def download_data(uid: str, start_date: str, end_date: str):
+    collection = get_collection_for_uid(uid)
+    try:
+        # Konversi string tanggal menjadi datetime
+        start = datetime.strptime(start_date, "%Y-%m-%d")
+        end = datetime.strptime(end_date, "%Y-%m-%d")
+
+        # Mengubah datetime menjadi format ISO 8601
+        start_iso = start.isoformat()
+        end_iso = end.isoformat()
+        
+        # Ambil data yang sesuai dengan query
+        data = list(collection.find(
+            {"timestamp": {"$gte": end_iso, "$lte": start_iso}}
+        ))
+        
+        print(f"Fetching data from {end_iso} to {start_iso}")
+
+        # Cek apakah data ditemukan
+        if not data:
+            return {"message": "No data found for the given date range."}
+        
+        # Transformasikan data jika perlu
+        transformed_data = [
+            {
+                "TDS": item["TDS"],
+                "pH": item["pH"],
+                "turbidity": item["turbidity"],
+                "temperature": item["temperature"],
+                "timestamp": item["timestamp"]
+            }
+            for item in data
+        ]
+
+        # Buat file CSV
+        csv_file = io.StringIO()
+        writer = csv.DictWriter(csv_file, fieldnames=["timestamp", "TDS", "pH", "turbidity", "temperature"])
+        writer.writeheader()
+        for row in transformed_data:
+            writer.writerow(row)
+
+        # Kirimkan file sebagai response
+        response = StreamingResponse(
+            iter([csv_file.getvalue()]), 
+            media_type="text/csv"
+        )
+        response.headers["Content-Disposition"] = "attachment; filename=historical_data.csv"
+        return response
+    except Exception as e:
+        return {"error": str(e)}
