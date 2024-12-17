@@ -328,10 +328,10 @@ async def download_data(uid: str, start_date: str, end_date: str):
         
         # Ambil data yang sesuai dengan query
         data = list(collection.find(
-            {"timestamp": {"$gte": end_iso, "$lte": start_iso}}
+            {"timestamp": {"$gte": start_iso, "$lte": end_iso}}
         ))
         
-        print(f"Fetching data from {end_iso} to {start_iso}")
+        print(f"Fetching data from {start_iso} to {end_iso}")
 
         # Cek apakah data ditemukan
         if not data:
